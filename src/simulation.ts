@@ -384,14 +384,26 @@ function payday(s: State, j: Journal, c: YearContext) {
 function payLoan(s: State, j: Journal, loan: Loan, liability: "mortgage" | "carLoan", label: string) {
   const balance = s.assets[liability];
   const months = Math.min(12, loan.months);
-  const interest = Math.round(balance * loan.rate * (months / 12));
-  const principal = Math.min(balance, Math.max(0, loan.payment * months - interest));
+  // Calculate the scheduled dues on a declining balance, then settle once in the annual ledger.
+  // The last instalment corrects rounding and any earlier shortfall; maturity does not forgive unpaid principal.
+  let remaining = balance;
+  let interest = 0;
+  for (let month = 1; month <= months && remaining > 0; month++) {
+    const charge = Math.round((remaining * loan.rate) / 12);
+    interest += charge;
+    remaining -= month === loan.months ? remaining : Math.min(remaining, Math.max(0, loan.payment - charge));
+  }
+  if (months === 0) {
+    interest = Math.round(balance * loan.rate);
+    remaining = 0;
+  }
+  const principal = balance - remaining;
   if (liability === "mortgage")
     transfer(s.assets, j, "fund", "cash", Math.min(s.assets.fund, interest + principal), "fund-mortgage");
   expense(s.assets, j, interest, label);
   repay(s.assets, j, principal, 0, liability);
   loan.months -= months;
-  return loan.months <= 0 || s.assets[liability] === 0;
+  return s.assets[liability] === 0;
 }
 function household(s: State, j: Journal, c: YearContext, takeHome: number): Story[] {
   const stories: Story[] = [];
@@ -441,8 +453,8 @@ function household(s: State, j: Journal, c: YearContext, takeHome: number): Stor
   if (s.car) {
     expense(s.assets, j, Math.round(yuan(7000) * p), "car-running");
     assetReturn(s.assets, j, "car", -0.15);
-    if (s.carLoan && payLoan(s, j, s.carLoan, "carLoan", "car-interest")) s.carLoan = null;
   } else expense(s.assets, j, Math.round(t.transit * p * (couple ? 1.5 : 1)), "transit");
+  if (s.carLoan && payLoan(s, j, s.carLoan, "carLoan", "car-interest")) s.carLoan = null;
   for (const born of s.family.children) {
     const age = c.year - born;
     if (age < 0 || age > 21) continue;

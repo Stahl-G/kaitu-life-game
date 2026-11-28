@@ -284,3 +284,35 @@ test("peers share the player's world and do not depend on the player's picks", (
   for (const peer of alone) assert.equal(peer.years.length, c.years);
   assert.ok(run.changed.length === c.years);
 });
+
+test("matured mortgage and a sold car's loan remain collectible until the ledger reaches zero", () => {
+  const c = config("matured-loans", { years: 10 });
+  const s = initialState(c.card, c.lifeSeed, c.year);
+  s.role = "unemployed";
+  s.flags.jobLost = c.year;
+  s.housing = "family";
+  s.assets = { ...emptyBalance(), mortgage: yuan(50000), carLoan: yuan(25000) };
+  s.mortgage = { rate: 0.031, payment: yuan(1700), months: 12 };
+  s.carLoan = { rate: 0.04, payment: yuan(800), months: 0 };
+  s.car = false; // The sale already happened and did not cover the whole loan.
+
+  const missed = step(s, c, 0, "changed", "stay");
+  assert.ok(reconciles(missed.journal));
+  assert.equal(missed.state.assets.mortgage, yuan(50000));
+  assert.equal(missed.state.mortgage?.months, 0);
+  assert.equal(missed.state.assets.carLoan, yuan(25000));
+  assert.equal(missed.state.carLoan?.months, 0);
+  assert.equal(missed.journal.entries.find((e) => e.label === "car-interest")?.amount, yuan(1000));
+  assert.ok(missed.journal.arrears >= yuan(75000));
+  assert.ok(!missed.stories.some((st) => st.id === "mortgage-paid"));
+
+  const recovered = structuredClone(missed.state);
+  recovered.assets.cash = yuan(250000);
+  const settled = step(recovered, c, 1, "changed", "stay");
+  assert.ok(reconciles(settled.journal));
+  assert.equal(settled.state.assets.mortgage, 0);
+  assert.equal(settled.state.assets.carLoan, 0);
+  assert.equal(settled.state.mortgage, null);
+  assert.equal(settled.state.carLoan, null);
+  assert.ok(settled.stories.some((st) => st.id === "mortgage-paid"));
+});
