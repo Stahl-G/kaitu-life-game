@@ -9,7 +9,7 @@ import { lineChart } from "./charts.js";
 import { button, esc, pair, rank, short, signed, t } from "./dom.js";
 import { housingNames } from "./labels.js";
 import { choiceName } from "./play.js";
-import { app } from "./state.js";
+import { app, currentYear, finished } from "./state.js";
 /** Life-trace endings from the six-world event table draft; at most three plus the open ending. */
 const traces: { id: string; title: Text; text: Text; when: (run: Run, end: State) => boolean }[] = [
   {
@@ -149,7 +149,8 @@ export function replayPage(list: ReplayOption[]) {
   const run = app.run;
   const cfg = app.config;
   if (!run || !cfg) return "";
-  const done = !run.pending && run.changed.length >= cfg.years;
+  const done = finished();
+  const year = currentYear();
   const selected = list.find((o) => o.key === app.replayKey);
   const choices = list.length
     ? `<ol class="replay-list">${list
@@ -180,7 +181,7 @@ export function replayPage(list: ReplayOption[]) {
         })
         .join("")}</tbody></table></div></section>`
     : "";
-  return `<main class="replay"><h1>${t("再推一次", "Play it again")}</h1>${done ? "" : `<p class="notice">${t(`这一局停在 ${run.changed[app.shown - 1]?.year ?? cfg.year} 年。`, `This run is paused in ${run.changed[app.shown - 1]?.year ?? cfg.year}.`)} ${button("back-to-run", t("回到这一局", "Back to the run"), "text-button")}</p>`}<div class="replay-grid"><section class="card"><h2>${t("同一个世界，只改一件事", "Same world, change one thing")}</h2>${choices}${alternatives}</section><section class="card"><h2>${t("同一个我，换一个世界", "Same me, another world")}</h2>${worldButtons}</section><section class="card"><h2>${t("换一个人", "Someone else")}</h2><div class="row">${button("random", t("随机人生 ↗", "A random life ↗"), "primary")}${button("personal", t("用我的资料 ↗", "Use my profile ↗"))}${button("restart-same", t("同一开局从头来", "Start this life over"), "text-button")}</div></section></div>${shelf}</main>`;
+  return `<main class="replay"><h1>${t("再推一次", "Play it again")}</h1>${done ? "" : `<p class="notice">${t(`这一局停在 ${year} 年。`, `This run is paused in ${year}.`)} ${button("back-to-run", t("回到这一局", "Back to the run"), "text-button")}</p>`}<div class="replay-grid"><section class="card"><h2>${t("同一个世界，只改一件事", "Same world, change one thing")}</h2>${choices}${alternatives}</section><section class="card"><h2>${t("同一个我，换一个世界", "Same me, another world")}</h2>${worldButtons}</section><section class="card"><h2>${t("换一个人", "Someone else")}</h2><div class="row">${button("random", t("随机人生 ↗", "A random life ↗"), "primary")}${button("personal", t("用我的资料 ↗", "Use my profile ↗"))}${button("restart-same", t("同一开局从头来", "Start this life over"), "text-button")}</div></section></div>${shelf}</main>`;
 }
 export function lineLabel(kind: "original" | "changed" | "world", detail = ""): Text {
   if (kind === "original") return ["原来的你", "The original run"];

@@ -56,6 +56,8 @@ export const viewed = (): Chapter | null =>
   app.review !== null ? (app.run?.changed[app.review] ?? null) : current();
 /** The waiting choice, once the current year has run out. */
 export const waiting = () => (app.atEnd && app.run?.pending ? app.run.pending : null);
+/** Calendar year where playback will resume, even while another year is being reviewed. */
+export const currentYear = () => waiting()?.context.year ?? current()?.year ?? app.config?.year;
 export const finished = () =>
   !!app.run && !!app.config && app.atEnd && !app.run.pending && app.shown >= app.config.years;
 /** Whether the current year's settlement has been reached: panels then show the year-end state. */
