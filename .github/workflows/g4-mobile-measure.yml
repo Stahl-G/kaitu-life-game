@@ -19,13 +19,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: python -m pip install playwright
       - name: Alternate complete 390px runs
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/g4/home"
           export HOME="$RUNNER_TEMP/g4/home"
+          python -m venv "$RUNNER_TEMP/g4/venv"
+          source "$RUNNER_TEMP/g4/venv/bin/activate"
+          python -m pip install playwright
           export G4_BROWSER="$(command -v google-chrome)"
           cd after
           node build.mjs
