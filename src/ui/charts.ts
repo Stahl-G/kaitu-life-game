@@ -6,14 +6,15 @@ export interface Series {
   tone: "base" | "you";
 }
 function ticks(min: number, max: number, count = 4) {
-  const span = max - min || 1;
+  // A flat zero balance still needs a scale (one yuan, in fen).
+  if (min === max) return [min, min + 100];
+  const span = max - min;
   const raw = span / count;
   const magnitude = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => span / s <= count) ?? magnitude * 10;
-  const start = Math.floor(min / step) * step;
-  const out: number[] = [];
-  for (let v = start; v <= max + step * 0.001; v += step) out.push(v);
-  return out;
+  const first = Math.floor(min / step);
+  const last = Math.ceil(max / step);
+  return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
 }
 /** Net worth over the years for one or two lines, with optional decision markers on the player's line.
  * Lines are 2px with end dots ringed in the surface colour; every year has a hover title with both values. */
@@ -30,7 +31,7 @@ export function lineChart(
   const pad = { left: narrow ? 46 : 56, right: narrow ? 66 : 92, top: marks.length ? 26 : 14, bottom: 26 };
   const all = series.flatMap((s) => s.values);
   if (!all.length) return "";
-  const t = ticks(Math.min(0, ...all), Math.max(...all, 1));
+  const t = ticks(Math.min(0, ...all), Math.max(0, ...all));
   const lo = t[0];
   const hi = t[t.length - 1];
   const x = (i: number) => pad.left + (years.length < 2 ? 0 : (i * (W - pad.left - pad.right)) / (years.length - 1));
@@ -55,7 +56,7 @@ export function lineChart(
   });
   if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 16) {
     const [a, b] = ends[0].y <= ends[1].y ? [ends[0], ends[1]] : [ends[1], ends[0]];
-    const mid = (a.y + b.y) / 2;
+    const mid = Math.max(pad.top + 9, Math.min(H - pad.bottom - 9, (a.y + b.y) / 2));
     (a as { ly?: number }).ly = mid - 9;
     (b as { ly?: number }).ly = mid + 9;
   }
