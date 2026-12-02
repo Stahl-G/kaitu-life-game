@@ -1778,6 +1778,10 @@ dialog > * + * {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
+  .playback button {
+    min-width: 44px;
+    min-height: 44px;
+  }
   .edition {
     display: none;
   }
@@ -1793,15 +1797,17 @@ dialog > * + * {
   .timebar {
     gap: 6px 10px;
   }
+  .timebar:has(.status[data-state="waiting"]) {
+    position: static;
+  }
   .time-year strong {
     font-size: 24px;
   }
   .playback {
-    flex-wrap: nowrap;
     gap: 6px;
   }
   .playback > .primary {
-    min-width: 0;
+    min-width: 44px;
     padding: 7px 14px;
   }
   .playback > .quiet {
