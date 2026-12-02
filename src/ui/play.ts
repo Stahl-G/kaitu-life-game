@@ -28,7 +28,7 @@ import { lineChart } from "./charts.js";
 import { button, esc, locale, money, pair, percent, rank, short, signed, t } from "./dom.js";
 import { crashNames, entryLabels, housingNames, optionNames, travelNames } from "./labels.js";
 import { factLine, sourceLink } from "./pages.js";
-import { app, current, finished, shownIndex, shownState, waiting } from "./state.js";
+import { app, current, currentYear, finished, shownIndex, shownState, viewed, waiting } from "./state.js";
 export function choiceName(p: Pick<Picked, "choice" | "pick">): string {
   const named = optionNames[`${p.choice}:${p.pick.option}`];
   if (named) return pair(named);
@@ -38,28 +38,27 @@ export function choiceName(p: Pick<Picked, "choice" | "pick">): string {
 }
 const seg = (action: string, value: string, label: string, pressed: boolean, extra = "") =>
   `<button type="button" data-action="${action}" data-value="${value}" aria-pressed="${pressed}"${extra}>${label}</button>`;
+function clockStatus(done: boolean, hasChoice: boolean) {
+  if (app.review !== null) return ["paused", t("回看往年 · 已暂停", "Looking back · Paused")];
+  if (app.drawer) return ["paused", t("看细节 · 已暂停", "Details open · Paused")];
+  if (done) return ["done", t("本局结束", "Run complete")];
+  if (hasChoice) return ["waiting", t("等待抉择 · 时间暂停", "Choice waiting · Time paused")];
+  if (app.holding) return ["paused", t("年末 · 已停", "Year end · Stopped")];
+  if (app.pause === "hidden") return ["paused", t("离开了页面 · 已暂停", "Page hidden · Paused")];
+  return app.playing ? ["running", t("时间流动中", "Time is running")] : ["paused", t("已暂停", "Paused")];
+}
 export function timebar() {
   const cfg = app.config;
   if (!cfg) return "";
-  const ch = app.review !== null ? app.run?.changed[app.review] : current();
+  const ch = viewed();
+  const wait = app.review === null ? waiting() : null;
   const done = finished();
-  const wait = waiting();
-  const [state, label] = done
-    ? ["done", t("本局结束", "Run complete")]
-    : wait
-      ? ["waiting", t("等待抉择 · 时间暂停", "Choice waiting · Time paused")]
-      : app.review !== null
-        ? ["paused", t("回看往年 · 已暂停", "Looking back · Paused")]
-        : app.drawer
-          ? ["paused", t("看细节 · 已暂停", "Details open · Paused")]
-          : app.holding
-            ? ["paused", t("年末 · 已停", "Year end · Stopped")]
-          : app.pause === "hidden"
-            ? ["paused", t("离开了页面 · 已暂停", "Page hidden · Paused")]
-            : app.playing
-              ? ["running", t("时间流动中", "Time is running")]
-              : ["paused", t("已暂停", "Paused")];
-  const progress = app.review !== null || done || app.atEnd || app.holding ? 1 : app.progress;
+  const [state, label] = clockStatus(done, !!wait);
+  // A pending choice opens the next chapter before it has a settlement of its own.
+  const year = app.review !== null && ch ? ch.year : currentYear();
+  const age = wait?.state.age ?? ch?.age ?? cfg.card.age;
+  const yearNumber = (wait?.offset ?? ch?.offset ?? 0) + 1;
+  const progress = wait ? 0 : app.review !== null || app.atEnd || app.holding ? 1 : app.progress;
   const month = Math.min(12, Math.floor(progress * 12) + 1);
   const locked = done || !!wait;
   const playLabel =
@@ -75,7 +74,7 @@ export function timebar() {
   const main = done && app.review === null
     ? button("ending", t("看结局 →", "See the ending →"), "primary")
     : button("play", playLabel, "primary", locked && app.review === null ? "disabled" : "");
-  return `<div class="timebar"><div class="time-year"><strong>${ch?.year ?? cfg.year}</strong><span>${ch?.age ?? cfg.card.age} ${t("岁", "yrs")}</span><small>${t(`第 ${app.review !== null ? app.review + 1 : app.shown} / ${cfg.years} 年`, `Year ${app.review !== null ? app.review + 1 : app.shown} of ${cfg.years}`)} · ${cfg.mode === "parallel" ? t("平行世界", "Parallel worlds") : t("现实线", "Reality line")}</small></div><span class="status" data-state="${state}" role="status">${label}</span><div class="playback">${main}<div class="speed" role="group" aria-label="${t("速度", "Speed")}">${[1, 2, 4, 8].map((n) => seg("speed", String(n), `${n}×`, app.speed === n)).join("")}</div><span class="duration">${t(`约 ${Math.round(45 / app.speed)} 秒 / 年`, `About ${Math.round(45 / app.speed)} s / year`)}</span><button type="button" class="toggle quiet" data-action="auto-year" aria-pressed="${app.autoYear}">${t("自动翻年", "Turn years automatically")}</button>${button("skip", t("到下个抉择 ↠", "Next choice ↠"), "quiet", locked || app.review !== null ? "disabled" : "")}</div><div class="year-track"><div class="year-position"><span>${t("这一年", "This year")}</span><strong id="year-position">${t(`${month} 月 · ${Math.round(progress * 100)}%`, `Month ${month} · ${Math.round(progress * 100)}%`)}</strong></div><div class="progress" id="year-meter" role="progressbar" aria-label="${t("年度进度", "Year progress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress * 100)}"><i data-w="${progress}" id="year-progress"></i></div></div></div>`;
+  return `<div class="timebar"><div class="time-year"><strong>${year}</strong><span>${age} ${t("岁", "yrs")}</span><small>${t(`第 ${yearNumber} / ${cfg.years} 年`, `Year ${yearNumber} of ${cfg.years}`)} · ${cfg.mode === "parallel" ? t("平行世界", "Parallel worlds") : t("现实线", "Reality line")}</small></div><span class="status" data-state="${state}" role="status">${label}</span><div class="playback">${main}<div class="speed" role="group" aria-label="${t("速度", "Speed")}">${[1, 2, 4, 8].map((n) => seg("speed", String(n), `${n}×`, app.speed === n)).join("")}</div><span class="duration">${t(`约 ${Math.round(45 / app.speed)} 秒 / 年`, `About ${Math.round(45 / app.speed)} s / year`)}</span><button type="button" class="toggle quiet" data-action="auto-year" aria-pressed="${app.autoYear}">${t("自动翻年", "Turn years automatically")}</button>${button("skip", t("到下个抉择 ↠", "Next choice ↠"), "quiet", locked || app.review !== null ? "disabled" : "")}</div><div class="year-track"><div class="year-position"><span>${t("这一年", "This year")}</span><strong id="year-position">${t(`${month} 月 · ${Math.round(progress * 100)}%`, `Month ${month} · ${Math.round(progress * 100)}%`)}</strong></div><div class="progress" id="year-meter" role="progressbar" aria-label="${t("年度进度", "Year progress")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress * 100)}"><i data-w="${progress}" id="year-progress"></i></div></div></div>`;
 }
 function chip(text: string, tone = "") {
   return `<span class="chip${tone ? ` ${tone}` : ""}">${esc(text)}</span>`;
@@ -185,16 +184,17 @@ function focusRow(nextYear: number) {
     .join("")}</div></div>`;
 }
 function yearPanel() {
-  const ch = app.review !== null ? app.run?.changed[app.review] : current();
+  const ch = viewed();
   if (!ch || !app.config) return "";
   const review = app.review !== null;
+  const title = review ? t("回看", "Looking back") : waiting() ? t("已结算", "Year settled") : t("今年", "This year");
   const all = review || app.atEnd;
   const tag = ch.market.crisis
     ? chip(t("经济衰退", "Recession"), "warn")
     : app.config.mode === "parallel" && ch.year >= BRANCH_YEAR
       ? chip(pair(worlds[ch.market.world].name))
       : "";
-  return `<section class="card year" id="year-panel"><div class="section-head"><h2>${review ? t("回看", "Looking back") : t("今年", "This year")} · ${ch.year} · ${ch.age} ${t("岁", "yrs")}</h2>${tag}</div>${!review && !finished() && app.shown < app.config.years ? focusRow(ch.year + 1) : ""}<ol class="beats" id="beats" aria-live="polite">${beatsHtml(ch, app.progress, all)}</ol>${review ? button("back-now", t("回到现在", "Back to now"), "text-button") : ""}</section>`;
+  return `<section class="card year" id="year-panel"><div class="section-head"><h2>${title} · ${ch.year} · ${ch.age} ${t("岁", "yrs")}</h2>${tag}</div>${!review && !finished() && app.shown < app.config.years ? focusRow(ch.year + 1) : ""}<ol class="beats" id="beats" aria-live="polite">${beatsHtml(ch, app.progress, all)}</ol>${review ? button("back-now", t("回到现在", "Back to now"), "text-button") : ""}</section>`;
 }
 function journal() {
   const run = app.run;
@@ -482,7 +482,8 @@ export function rulesDrawer() {
   );
 }
 export function restartDialog() {
-  return `<dialog id="restart-dialog" aria-labelledby="restart-title"><h2 id="restart-title">${t("要重玩这一局吗？", "Replay this life?")}</h2><p>${t(`这一局停在 ${current()?.year ?? app.config?.year ?? ""} 年。`, `This run is paused in ${current()?.year ?? app.config?.year ?? ""}.`)}</p><div class="dialog-actions">${button("dialog-cancel", t("取消，回到这一局", "Cancel and go back"), "primary")}${button("dialog-replay", t("去重玩页", "Open the replay page"))}${button("dialog-restart", t("同一开局从头来", "Start this life over"), "text-button")}</div></dialog>`;
+  const year = currentYear();
+  return `<dialog id="restart-dialog" aria-labelledby="restart-title"><h2 id="restart-title">${t("要重玩这一局吗？", "Replay this life?")}</h2><p>${t(`这一局停在 ${year} 年。`, `This run is paused in ${year}.`)}</p><div class="dialog-actions">${button("dialog-cancel", t("取消，回到这一局", "Cancel and go back"), "primary")}${button("dialog-replay", t("去重玩页", "Open the replay page"))}${button("dialog-restart", t("同一开局从头来", "Start this life over"), "text-button")}</div></dialog>`;
 }
 export function menu() {
   if (!app.menu) return "";
