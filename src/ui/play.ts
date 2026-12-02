@@ -217,12 +217,17 @@ function stepControls(option: Option, p: Pending) {
   if (option.step === "mortgage") {
     const where = option.id === "hometown" ? "hometown" : "city";
     const total = homePrice(s, where);
-    const moving = where === "hometown" ? t(`和约 ${money(homeMovingCost(s))} 搬家费`, ` and about ${money(homeMovingCost(s))} for moving`) : "";
     const down = sel?.down ?? 0.3;
     const years = sel?.years ?? 30;
     const loan = mortgagePrincipal(total, down);
+    const deposit = Math.round(total * down);
+    const fromFund = Math.min(s.assets.fund, deposit);
+    const fee = Math.round(total * 0.02);
+    const moving = where === "hometown" ? homeMovingCost(s) : 0;
+    const cashLeft = liquid(s.assets) - (deposit - fromFund + fee + moving);
+    const row = (k: string, v: string) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
     const pay = mortgagePayment(total, down, years);
-    return `<div class="step"><h3>${t("房贷怎么贷？", "How will you borrow?")}</h3><p class="hint">${t(`公积金可付首付。现金和存款需另付 2% 税费${moving}，并留足 ¥20,000。`, `Your housing fund can cover the deposit. Cash and savings must cover the 2% fee${moving} and leave ¥20,000 in reserve.`)}</p><div class="step-row"><span>${t("首付", "Deposit")}</span><div class="seg" role="group">${downOptions.map((d) => seg("down", String(d), `${d * 100}%`, down === d, downPaymentGap(s, where, d) > 0 ? " disabled" : "")).join("")}</div></div><div class="step-row"><span>${t("年限", "Term")}</span><div class="seg" role="group">${yearOptions.map((y) => seg("loan-years", String(y), t(`${y} 年`, `${y} yrs`), years === y)).join("")}</div></div><dl class="kv"><div><dt>${t("首付", "Deposit")}</dt><dd>${short(Math.round(total * down))}</dd></div><div><dt>${t("贷款", "Loan")}</dt><dd>${short(loan)}</dd></div><div><dt>${t("月供", "Monthly")}</dt><dd>${money(pay)}</dd></div><div><dt>${t("利息合计", "Total interest")}</dt><dd>${short(pay * years * 12 - loan)}</dd></div></dl>${factLine("lpr2026")}</div>`;
+    return `<div class="step"><h3>${t("房贷怎么贷？", "How will you borrow?")}</h3><div class="step-row"><span>${t("首付", "Deposit")}</span><div class="seg" role="group">${downOptions.map((d) => seg("down", String(d), `${d * 100}%`, down === d, downPaymentGap(s, where, d) > 0 ? " disabled" : "")).join("")}</div></div><div class="step-row"><span>${t("年限", "Term")}</span><div class="seg" role="group">${yearOptions.map((y) => seg("loan-years", String(y), t(`${y} 年`, `${y} yrs`), years === y)).join("")}</div></div><dl class="kv">${row(t("首付", "Deposit"), short(deposit))}${fromFund ? row(t("其中公积金", "From housing fund"), short(fromFund)) : ""}${row(t("税费 2%", "Fees 2%"), short(fee))}${moving ? row(t("搬家", "Moving"), short(moving)) : ""}${row(t("买后现金", "Cash after buying"), short(cashLeft))}<div><dt>${t("贷款", "Loan")}</dt><dd>${short(loan)}</dd></div><div><dt>${t("月供", "Monthly")}</dt><dd>${money(pay)}</dd></div><div><dt>${t("利息合计", "Total interest")}</dt><dd>${short(pay * years * 12 - loan)}</dd></div></dl>${factLine("lpr2026")}</div>`;
   }
   if (option.step === "funding") {
     const cost = yuan(42000 * (1 + p.context.market.demand));
