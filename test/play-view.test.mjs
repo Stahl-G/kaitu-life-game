@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { sampleCard } from "../dist/card.js";
 import { defaultPick } from "../dist/choices.js";
 import { continueRun, simulate } from "../dist/simulation.js";
+import { locale, setLocale } from "../dist/ui/dom.js";
 import { replayPage } from "../dist/ui/ending.js";
 import { homePage } from "../dist/ui/pages.js";
 import { moneyDrawer, playPage, restartDialog, timebar } from "../dist/ui/play.js";
@@ -65,4 +66,39 @@ test("opening choices, settled chapters and the history view keep their own date
   app.review = 0;
   expectClock(2026, card.age, 1, "paused", 100);
   assert.match(timebar(), /回看往年/);
+});
+
+test("annual accounts show reconcilable amounts to the fen", (t) => {
+  const previous = { run: app.run, review: app.review, moneyTab: app.moneyTab };
+  const previousLocale = locale();
+  t.after(() => {
+    Object.assign(app, previous);
+    setLocale(previousLocale);
+  });
+  setLocale("en");
+  const journal = {
+    opening: 100001,
+    entries: [
+      { kind: "income", label: "salary", amount: 49 },
+      { kind: "income", label: "salary", amount: 49 },
+      { kind: "income", label: "bonus", amount: 49 },
+      { kind: "expense", label: "investment-fees", amount: 27 },
+      { kind: "return", label: "stocks", amount: -38 },
+      { kind: "transfer", label: "fund-employee", amount: 456 },
+    ],
+    closing: 100083,
+  };
+  app.run = { changed: [{ year: 2030, age: 30, journal, summary: { payroll: null } }] };
+  app.review = 0;
+  app.moneyTab = "year";
+  const html = moneyDrawer();
+  assert.match(html, /Opening net worth<\/dt><dd>¥1,000\.01</);
+  assert.match(html, /Closing net worth<\/dt><dd>¥1,000\.83</);
+  assert.match(html, /Income <b>¥1\.47</);
+  assert.match(html, /Salary<\/dt><dd>¥0\.98</);
+  assert.match(html, /Bonus<\/dt><dd>¥0\.49</);
+  assert.match(html, /Spending <b>¥0\.27</);
+  assert.match(html, /Investment fees<\/dt><dd>¥0\.27</);
+  assert.match(html, /Changes in value <b>−¥0\.38</);
+  assert.match(html, /Your housing fund \(transfer\)<\/dt><dd>¥4\.56</);
 });
