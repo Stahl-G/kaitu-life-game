@@ -366,13 +366,14 @@ export function playPage() {
   const p = waiting();
   return `<main class="play"><aside class="col-left">${personCard(s, year)}${statsCard(s, before ?? null)}${planCard(shownState() ?? s, planYear())}</aside><section class="col-main">${sceneCard(s, year)}${p && app.review === null ? decisionCard(p) : ""}${finished() && app.review === null ? finishCard() : ""}${yearPanel()}${journal()}</section><aside class="col-right">${moneyCard(s, index)}${familyCard(s, year)}${peersCard(index)}${worldCard(index >= 0 ? run.changed[index] : null)}</aside></main>`;
 }
+const ledgerMoney = (fen: number) => money(fen, 2);
 function entryRows(entries: { label: string; amount: number }[]) {
   const grouped = new Map<string, number>();
   for (const e of entries) grouped.set(e.label, (grouped.get(e.label) ?? 0) + e.amount);
   return [...grouped]
     .filter(([, v]) => v !== 0)
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
-    .map(([k, v]) => `<div><dt>${esc(entryLabels[k] ? pair(entryLabels[k]) : k)}</dt><dd>${money(v)}</dd></div>`)
+    .map(([k, v]) => `<div><dt>${esc(entryLabels[k] ? pair(entryLabels[k]) : k)}</dt><dd>${ledgerMoney(v)}</dd></div>`)
     .join("");
 }
 function moneyTabs() {
@@ -427,9 +428,10 @@ function moneyYear(index: number) {
   const sum = (list: { amount: number }[]) => list.reduce((n, e) => n + e.amount, 0);
   const pay = ch.summary.payroll;
   const payroll = pay
-    ? `<h3>${t("个税怎么算的", "How the income tax was worked out")}</h3><dl class="kv"><div><dt>${t("工资和年终奖", "Salary and bonus")}</dt><dd>${money(pay.salary + pay.bonus)}</dd></div><div><dt>${t("减：基本减除", "Less: basic deduction")}</dt><dd>${money(-yuan(60000))}</dd></div><div><dt>${t("减：社保（个人）", "Less: social insurance")}</dt><dd>${money(-pay.social)}</dd></div><div><dt>${t("减：公积金（个人）", "Less: housing fund")}</dt><dd>${money(-pay.fund)}</dd></div>${pay.deductions.map((d) => `<div><dt>${t("减：", "Less: ")}${esc({ rent: t("住房租金", "rent"), "mortgage-interest": t("房贷利息", "mortgage interest"), children: t("子女", "children"), elderly: t("赡养老人", "elderly support") }[d.label] ?? d.label)}</dt><dd>${money(-d.amount)}</dd></div>`).join("")}<div><dt>${t("应纳税所得额", "Taxable income")}</dt><dd>${money(pay.taxable)}</dd></div><div><dt>${t("个人所得税", "Income tax")}</dt><dd>${money(pay.tax)}</dd></div><div><dt>${t("到手", "Take-home")}</dt><dd>${money(pay.net)}</dd></div></dl>${factLine("iit")}`
+    ? `<h3>${t("个税怎么算的", "How the income tax was worked out")}</h3><dl class="kv"><div><dt>${t("工资和年终奖", "Salary and bonus")}</dt><dd>${ledgerMoney(pay.salary + pay.bonus)}</dd></div><div><dt>${t("减：基本减除", "Less: basic deduction")}</dt><dd>${ledgerMoney(-yuan(60000))}</dd></div><div><dt>${t("减：社保（个人）", "Less: social insurance")}</dt><dd>${ledgerMoney(-pay.social)}</dd></div><div><dt>${t("减：公积金（个人）", "Less: housing fund")}</dt><dd>${ledgerMoney(-pay.fund)}</dd></div>${pay.deductions.map((d) => `<div><dt>${t("减：", "Less: ")}${esc({ rent: t("住房租金", "rent"), "mortgage-interest": t("房贷利息", "mortgage interest"), children: t("子女", "children"), elderly: t("赡养老人", "elderly support") }[d.label] ?? d.label)}</dt><dd>${ledgerMoney(-d.amount)}</dd></div>`).join("")}<div><dt>${t("应纳税所得额", "Taxable income")}</dt><dd>${ledgerMoney(pay.taxable)}</dd></div><div><dt>${t("个人所得税", "Income tax")}</dt><dd>${ledgerMoney(pay.tax)}</dd></div><div><dt>${t("到手", "Take-home")}</dt><dd>${ledgerMoney(pay.net)}</dd></div></dl>${factLine("iit")}`
     : "";
-  return `<p class="sub">${ch.year} · ${ch.age} ${t("岁", "years")}</p><div class="ledger"><section><h3>${t("收入", "Income")} <b>${money(sum(inc))}</b></h3><dl class="kv">${entryRows(inc)}</dl></section><section><h3>${t("支出", "Spending")} <b>${money(sum(exp))}</b></h3><dl class="kv">${entryRows(exp)}</dl></section><section><h3>${t("资产涨跌", "Changes in value")} <b>${money(sum(ret))}</b></h3><dl class="kv">${entryRows(ret)}</dl></section><section class="muted"><h3>${t("转账", "Transfers")}</h3><dl class="kv">${entryRows(tr)}</dl></section></div>${payroll}`;
+  const balances = `<dl class="kv"><div><dt>${t("年初净资产", "Opening net worth")}</dt><dd>${ledgerMoney(j.opening)}</dd></div><div><dt>${t("年末净资产", "Closing net worth")}</dt><dd>${ledgerMoney(j.closing)}</dd></div></dl>`;
+  return `<p class="sub">${ch.year} · ${ch.age} ${t("岁", "years")}</p>${balances}<div class="ledger"><section><h3>${t("收入", "Income")} <b>${ledgerMoney(sum(inc))}</b></h3><dl class="kv">${entryRows(inc)}</dl></section><section><h3>${t("支出", "Spending")} <b>${ledgerMoney(sum(exp))}</b></h3><dl class="kv">${entryRows(exp)}</dl></section><section><h3>${t("资产涨跌", "Changes in value")} <b>${ledgerMoney(sum(ret))}</b></h3><dl class="kv">${entryRows(ret)}</dl></section><section class="muted"><h3>${t("转账（净资产不变）", "Transfers (no change in net worth)")}</h3><dl class="kv">${entryRows(tr)}</dl></section></div>${payroll}`;
 }
 function moneyAccounts(index: number) {
   const s = (index >= 0 ? app.run?.changed[index]?.state : app.run?.initial) ?? null;

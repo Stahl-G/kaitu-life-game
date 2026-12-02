@@ -13,9 +13,14 @@ export function esc(value: unknown): string {
     (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
   );
 }
-/** Full amount: ¥12,345. */
-export const money = (fen: number) =>
-  `${fen < 0 ? "−" : ""}¥${Math.round(Math.abs(fen) / 100).toLocaleString(current === "zh" ? "zh-CN" : "en-US")}`;
+/** Show whole yuan by default, or exact fen for the annual accounts. */
+export function money(fen: number, digits: 0 | 2 = 0) {
+  const amount = (Math.abs(fen) / 100).toLocaleString(current === "zh" ? "zh-CN" : "en-US", {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+  return `${fen < 0 ? "−" : ""}¥${amount}`;
+}
 /** Compact amount: ¥12.3 万 / ¥123k. */
 export function short(fen: number) {
   const v = fen / 100;
