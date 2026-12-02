@@ -2,7 +2,6 @@ name: G4 mobile life measurement
 on:
   push:
     branches: [codex/1202b22-g4-full-life]
-    paths: ['.github/workflows/g4-mobile-measure.yml']
 permissions:
   contents: read
 jobs:
@@ -97,6 +96,9 @@ jobs:
             b.close()
           finally:srv.terminate();srv.wait()
           PY
+          for version in before after; do
+            (cd "$version" && python "$RUNNER_TEMP/g4/probe.py" "$version")
+          done
           for round in {1..10}; do
             for version in before after; do
               (cd "$version" && python "$RUNNER_TEMP/g4/probe.py" bench) >> "$RUNNER_TEMP/g4/$version.log"
@@ -111,3 +113,9 @@ jobs:
             sec=sorted(r['seconds'] for r in a)
             print('G4_RESULT',v,lang,'median',statistics.median(sec),'p95',sec[math.ceil(.95*len(a))-1],'steps',[r['steps'] for r in a], 'seconds',sec)
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-life-evidence
+          path: |
+            ${{ runner.temp }}/g4/*.png
+            ${{ runner.temp }}/g4/*.log
