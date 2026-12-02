@@ -266,6 +266,7 @@ function enterYear(index: number) {
   }
   clock.progress = app.atEnd ? 0 : app.progress;
 }
+// The mobile waiting bar scrolls away at 560px. Align tall cards from the top so the sticky header leaves the question visible.
 function revealDecision() {
   requestAnimationFrame(() =>
     document
