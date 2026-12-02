@@ -266,11 +266,15 @@ function enterYear(index: number) {
   }
   clock.progress = app.atEnd ? 0 : app.progress;
 }
+// The mobile waiting bar scrolls away at 560px. Align tall cards from the top so the sticky header leaves the question visible.
 function revealDecision() {
   requestAnimationFrame(() =>
     document
       .querySelector(".decision, .decision-bar")
-      ?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }),
+      ?.scrollIntoView({
+        block: window.matchMedia("(max-width: 560px)").matches ? "start" : "nearest",
+        behavior: reducedMotion() ? "auto" : "smooth",
+      }),
   );
 }
 // ── Starting and leaving a life ──────────────────────────────────────────────
@@ -658,6 +662,7 @@ async function loadSave(file: File) {
   app.playing = false;
   render();
   window.scrollTo(0, 0);
+  if (waiting()) revealDecision();
 }
 async function loadCard(file: File) {
   if (file.size > 200000) throw new Error("文件过大 / File too large");
