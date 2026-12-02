@@ -1,0 +1,142 @@
+name: G2 browser evidence
+on:
+  push:
+    branches: [codex/1202b10-g2-browser]
+    paths: [.github/workflows/g2-browser.yml]
+
+permissions:
+  contents: read
+concurrency:
+  group: g2-browser-evidence
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE_SHA: 3d008aa6c57a022a9abb1fe0e035152d39e5d99a
+      PHASE: before
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare isolated browser and build the pinned game
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/g2/home" "$RUNNER_TEMP/g2/evidence"
+          export HOME="$RUNNER_TEMP/g2/home"
+          python -m venv "$RUNNER_TEMP/g2/python"
+          "$RUNNER_TEMP/g2/python/bin/pip" --disable-pip-version-check install playwright==1.56.0
+          if ! fc-list :lang=zh | grep -q .; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install fonts-noto-cjk
+          fi
+          google-chrome --version
+          node --version
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          node build.mjs
+      - name: Play the synthetic life and capture the annual books
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/g2/home"
+          export EVIDENCE="$RUNNER_TEMP/g2/evidence"
+          python -m http.server --bind 127.0.0.1 --directory dist 47963 > "$RUNNER_TEMP/g2/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          "$RUNNER_TEMP/g2/python/bin/python" - <<'PY'
+          import json, os, re, shutil, time, urllib.request
+          from decimal import Decimal
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+
+          evidence = Path(os.environ['EVIDENCE'])
+          url = 'http://127.0.0.1:47963'
+          for i in range(40):
+              try:
+                  urllib.request.urlopen(url, timeout=1).close()
+                  break
+              except OSError:
+                  time.sleep(0.2)
+          with sync_playwright() as driver:
+              browser = driver.chromium.launch(executable_path=shutil.which('google-chrome'), args=['--disable-dev-shm-usage','--renderer-process-limit=1','--no-proxy-server'])
+              page = browser.new_page(viewport={'width':1340,'height':930}, locale='zh-CN', reduced_motion='reduce')
+              page.set_default_timeout(8000)
+              page.on('pageerror', lambda e: print('BROWSER ERROR', e, flush=True))
+              page.add_init_script("const orig=Crypto.prototype.getRandomValues;let i=0;const v=[1,2280912,29061102];Crypto.prototype.getRandomValues=function(a){if(i<v.length && a instanceof Uint32Array && a.length===1){a[0]=v[i++];return a}return orig.call(this,a)}")
+              page.goto(url)
+              def action(k):
+                  return page.locator(f'[data-action="{k}"]').first
+              def shot(name):
+                  page.screenshot(path=evidence/(name+'.png'), animations='disabled')
+              page.locator('[data-action=years][data-value="10"]').click()
+              shot('00-setup')
+              action('random').click()
+              shot('01-begin')
+              visits = []
+              for i in range(60):
+                  if action('ending').count():
+                      break
+                  opt = page.locator('[data-action=choose]:not(:disabled)').first
+                  if opt.count():
+                      visits.append([page.locator('.decision .eyebrow').inner_text(),page.locator('#decision-title').inner_text(),opt.get_attribute('data-value')])
+                      opt.click()
+                      page.locator('.decision').scroll_into_view_if_needed()
+                      shot(f'{i+3:02}-decision')
+                      action('commit').click()
+                  else:
+                      action('skip').click()
+              else:
+                  raise RuntimeError('ending never reached')
+              shot('70-complete')
+              action('menu').click()
+              with page.expect_download() as dl:
+                  action('save').click()
+              save = evidence/'second-run.json'
+              dl.value.save_as(save)
+              config = json.loads(save.read_text())['config']
+              assert config['worldSeed'] == '1CVYO' and config['lifeSeed'] == 'HAVOU'
+              print('SAVED',json.dumps({k:config[k] for k in ['worldSeed','lifeSeed','year','years','mode','decisions']},ensure_ascii=False), flush=True)
+              print('PICKS',json.dumps(visits, ensure_ascii=False), flush=True)
+              (evidence/'picks.json').write_text(json.dumps(visits,ensure_ascii=False,indent=2))
+              for year in (0,1,9):
+                  page.locator(f'[data-action=review][data-value="{year}"]').click()
+                  page.locator('[data-action=drawer][data-value=money]').click()
+                  page.locator('[data-action=money-tab][data-value=year]').click()
+                  sheet = page.locator('.sheet')
+                  raw = sheet.inner_text()
+                  (evidence/f'year-{year+1}.txt').write_text(raw)
+                  print('LEDGER', year+1, raw, flush=True)
+                  shot(f'8{year}-ledger')
+                  sheet.screenshot(path=evidence/f'8{year}-drawer.png',animations='disabled')
+                  for group in page.locator('.ledger section').all():
+                      head = group.locator('h3').inner_text()
+                      values = group.locator('dd').all_inner_texts()
+                      def number(s):
+                          m = re.search(r'[−-]?¥[\d,.]+',s)
+                          if not m: return None
+                          return Decimal(m[0].replace('¥','').replace(',','').replace('−','-'))
+                      total = number(head)
+                      if total is not None:
+                          amount = sum((number(v) or 0 for v in values), Decimal(0))
+                          print('DISPLAY',year+1,head,'rows=',amount,'delta=',amount-total,flush=True)
+                  action('close-drawer').click()
+                  page.locator('.timebar [data-action=play]').click()
+              action('ending').click()
+              shot('99-ending')
+              print('ENDING',page.locator('.ending-head').inner_text(),flush=True)
+              browser.close()
+          PY
+      - name: Keep synthetic evidence for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g2-browser-${{ env.PHASE }}
+          path: ${{ runner.temp }}/g2/evidence
+          if-no-files-found: warn
+          retention-days: 14
