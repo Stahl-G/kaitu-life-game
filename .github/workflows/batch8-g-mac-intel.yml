@@ -1,0 +1,26 @@
+name: Batch G final candidate on macOS Intel
+on:
+  push:
+    branches: [codex/1202-life-game-first-run-ci-mac]
+permissions:
+  contents: read
+jobs:
+  game:
+    runs-on: macos-15-intel
+    env:
+      CANDIDATE_SHA: 788b4b87896e9b42ce2598b815ccdd42add95abe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify revision and run the full suite
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          mkdir -p "$RUNNER_TEMP/batch8-g-home"
+          env HOME="$RUNNER_TEMP/batch8-g-home" npm test
