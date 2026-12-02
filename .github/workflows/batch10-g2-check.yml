@@ -1,0 +1,33 @@
+name: G2 desktop checks
+on:
+  push:
+    branches: [codex/1202b10-g2-ci]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Full suite / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0b1c453f0b597e7aab3cf8d4adccfd454c68e9e0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify the candidate and run the full suite
+        shell: bash
+        env:
+          CANDIDATE_SHA: 0b1c453f0b597e7aab3cf8d4adccfd454c68e9e0
+        run: |
+          set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          mkdir -p "$RUNNER_TEMP/g2-home"
+          env HOME="$RUNNER_TEMP/g2-home" USERPROFILE="$RUNNER_TEMP/g2-home" npm_config_cache="$RUNNER_TEMP/g2-home/npm-cache" npm test
