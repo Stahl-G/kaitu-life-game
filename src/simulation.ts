@@ -83,8 +83,8 @@ export interface Config {
 }
 /** Which life a step simulates: the player's, the carry-on baseline, or a same-age peer. */
 export type Line = "changed" | "baseline" | "peer";
-/** strict: every due choice needs a pick; stay: missing or no longer valid picks fall back to carrying on. */
-export type Policy = "strict" | "stay";
+/** Strict needs valid picks; restore pauses to replace an obsolete saved pick; stay fills missing picks. */
+export type Policy = "strict" | "restore" | "stay";
 export interface Pending {
   key: string;
   choice: Choice;
@@ -99,6 +99,7 @@ export interface Run {
   baseline: Chapter[];
   changed: Chapter[];
   pending: Pending | null;
+  restoring?: boolean;
 }
 const engine = createEngine([...events, ...everydayEvents]);
 export const defaultHabits = (): Habits => ({ jobSearch: false, training: false, monthlyInvestment: 0 });
@@ -642,8 +643,8 @@ function runChoices(
   for (const choice of choices) {
     // At most two stops a year; anything else still due is asked next year.
     if (picked.length >= 2) break;
-    if (!choice.due(s, c)) continue;
     const key = choiceKey(choice, c.year);
+    if (!choice.due(s, c, line === "changed" ? config.decisions[key] : undefined)) continue;
     const options = choice.options(s, c);
     const stayOption = options.find((o) => o.stay) ?? options[0];
     let pick: Pick | undefined;
@@ -653,12 +654,13 @@ function runChoices(
       pick = config.decisions[key];
       const rejected = pick ? rejectPick(choice, s, c, pick) : null;
       if (rejected) {
-        if (policy === "strict") throw new Error(rejected);
+        if (stopAtMissing && policy === "restore") return { stories, picked, pending: choice };
+        if (policy !== "stay") throw new Error(rejected);
         pick = undefined;
       }
       if (!pick) {
         if (stopAtMissing) return { stories, picked, pending: choice };
-        if (policy === "strict") throw new Error(`缺少抉择 / Missing decision: ${key}`);
+        if (policy !== "stay") throw new Error(`缺少抉择 / Missing decision: ${key}`);
         pick = defaultPick(choice, s, c, stayOption);
       }
     }
@@ -673,9 +675,9 @@ function runChoices(
   return { stories, picked, pending: null };
 }
 /** The next choice the player must answer before `offset` can be simulated, or null. */
-export function pendingAt(previous: State, config: Config, offset: number): Pending | null {
+export function pendingAt(previous: State, config: Config, offset: number, policy: Policy = "strict"): Pending | null {
   const { s, context } = beginYear(previous, config, offset, "changed");
-  const r = runChoices(s, openJournal(s.assets), context, config, "changed", "strict", true);
+  const r = runChoices(s, openJournal(s.assets), context, config, "changed", policy, true);
   return r.pending ? { key: choiceKey(r.pending, context.year), choice: r.pending, offset, state: s, context } : null;
 }
 function summarize(s: State, j: Journal, c: YearContext, slip: Payroll | null, takeHome: number): Summary {
@@ -796,17 +798,18 @@ export function simulate(input: Config, options: { policy?: Policy; baseline?: b
       state = row.state;
     }
   }
+  if (options.policy === "restore") run.restoring = true;
   return continueRun(run, config, 0, options.policy);
 }
 /** Keeps the player's chapters before `from` and replays the rest under `input`. Earlier years cannot depend on
  * later plans or picks, so a plan for next year or an answered choice only costs the years after it. */
-export function continueRun(run: Run, input: Config, from: number, policy: Policy = "strict"): Run {
+export function continueRun(run: Run, input: Config, from: number, policy: Policy = run.restoring ? "restore" : "strict"): Run {
   const config = input === run.config ? input : structuredClone(input);
   const next: Run = { ...run, config, changed: run.changed.slice(0, from), pending: null };
   let state = next.changed.at(-1)?.state ?? run.initial;
   for (let i = next.changed.length; i < config.years; i++) {
     if (policy !== "stay") {
-      next.pending = pendingAt(state, config, i);
+      next.pending = pendingAt(state, config, i, policy);
       if (next.pending) break;
     }
     const row = step(state, config, i, "changed", policy);

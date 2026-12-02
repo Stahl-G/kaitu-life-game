@@ -64,7 +64,7 @@ export interface Choice {
   track: Track;
   /** Repeating choices are keyed by year in the command log. */
   repeat?: boolean;
-  due(s: State, c: YearContext): boolean;
+  due(s: State, c: YearContext, recorded?: Pick): boolean;
   title(s: State, c: YearContext): Text;
   body(s: State, c: YearContext): Text;
   facts?: FactId[];
@@ -109,14 +109,18 @@ export function homePrice(s: State, where: "city" | "hometown") {
 export function homeSize(s: State, where: "city" | "hometown") {
   return tiers[where === "city" ? s.tier : s.homeTier].homeSize;
 }
-/** Smallest affordable share of the price paid up front, or null if even two tenths is out of reach. */
-export function minimumDown(s: State, total: number) {
-  const fees = Math.round(total * 0.02);
-  const available = liquid(s.assets) + s.assets.fund - reserve - fees;
-  return downOptions.find((d) => total * d <= available) ?? null;
+/** Cash still needed after applying the housing fund to the deposit and keeping the reserve.
+ * Fees, moving costs and the reserve must be covered by cash or deposits. All amounts are in fen. */
+export function downPaymentGap(s: State, where: "city" | "hometown", down: number) {
+  const total = homePrice(s, where);
+  const moving = where === "hometown" ? homeMovingCost(s) : 0;
+  const cashDeposit = Math.max(0, Math.round(total * down) - s.assets.fund);
+  return Math.max(0, cashDeposit + Math.round(total * 0.02) + moving + reserve - liquid(s.assets));
 }
+export const homeMovingCost = (s: State) => price(s, yuan(8000));
+export const mortgagePrincipal = (total: number, down: number) => total - Math.round(total * down);
 export function mortgagePayment(total: number, down: number, years: number) {
-  return annuity(Math.round(total * (1 - down)), mortgageRate, years);
+  return annuity(mortgagePrincipal(total, down), mortgageRate, years);
 }
 function buyHome(s: State, j: Journal, c: YearContext, where: "city" | "hometown", pick: Pick) {
   const total = homePrice(s, where);
@@ -124,8 +128,7 @@ function buyHome(s: State, j: Journal, c: YearContext, where: "city" | "hometown
   const years = pick.years ?? 30;
   if (!downOptions.includes(down as (typeof downOptions)[number]) || !yearOptions.includes(years as 20))
     throw new Error("无效的房贷设置 / Invalid mortgage settings");
-  const min = minimumDown(s, total);
-  if (min === null || down < min) throw new Error("首付不够 / Not enough for this down payment");
+  if (downPaymentGap(s, where, down) > 0) throw new Error("首付不够 / Not enough for this down payment");
   const deposit = Math.round(total * down);
   expense(s.assets, j, Math.round(total * 0.02), "home-fees");
   transfer(s.assets, j, "fund", "cash", Math.min(s.assets.fund, deposit), "fund-withdrawal");
@@ -142,7 +145,7 @@ function buyHome(s: State, j: Journal, c: YearContext, where: "city" | "hometown
     s.tier = s.homeTier;
     s.flags.jobSince = c.year;
     s.family.care = "nearby";
-    expense(s.assets, j, price(s, yuan(8000)), "moving");
+    expense(s.assets, j, homeMovingCost(s), "moving");
     changeProps(s, { relationships: 6, happiness: 3, knowledge: -1 });
     return [
       story("choice-home-hometown", [
@@ -655,13 +658,17 @@ export const choices: Choice[] = [
     id: "home",
     track: "home",
     repeat: true,
-    due(s, c) {
+    due(s, c, recorded) {
       if (c.offset < 2 || s.age > 55 || !["rent", "shared", "family"].includes(s.housing)) return false;
       if (!again(s, "home", 4, c.year)) return false;
-      return (
-        minimumDown(s, homePrice(s, "city")) !== null ||
-        (s.place === "city" && s.hometown !== s.city && minimumDown(s, homePrice(s, "hometown")) !== null)
-      );
+      const offered = (where: "city" | "hometown") => {
+        if (downPaymentGap(s, where, 0.2) === 0) return true;
+        if (!recorded) return false;
+        // Revisit an older v3 offer even if the player can now only choose to keep renting.
+        const total = homePrice(s, where);
+        return total * 0.2 + Math.round(total * 0.02) + reserve <= liquid(s.assets) + s.assets.fund;
+      };
+      return offered("city") || (s.place === "city" && !!s.hometown && s.hometown !== s.city && offered("hometown"));
     },
     title: (s) =>
       s.place === "city" && s.hometown && s.hometown !== s.city
@@ -687,10 +694,11 @@ export const choices: Choice[] = [
         },
       ];
       const city = homePrice(s, "city");
-      const blocked = (total: number): Text | null => {
-        if (minimumDown(s, total) !== null) return null;
-        const gap = Math.round(total * 0.22) + reserve - liquid(s.assets) - s.assets.fund;
-        return [`首付两成和税费还差 ${zh(money(gap))}`, `Short of the 20% deposit and fees by ${en(money(gap))}`];
+      const blocked = (where: "city" | "hometown"): Text | null => {
+        const gap = downPaymentGap(s, where, 0.2);
+        if (!gap) return null;
+        const amount = `¥${(gap / 100).toLocaleString("en-US")}`;
+        return [`付两成首付及相关费用、留足 ¥20,000，还差 ${amount}`, `After keeping ¥20,000, short of the 20% deposit and purchase costs by ${amount}`];
       };
       list.push({
         id: "city",
@@ -704,7 +712,7 @@ export const choices: Choice[] = [
           ["通勤更远", "A longer commute"],
         ],
         step: "mortgage",
-        blocked: blocked(city),
+        blocked: blocked("city"),
       });
       if (s.place === "city" && s.hometown && s.hometown !== s.city) {
         const home = homePrice(s, "hometown");
@@ -721,7 +729,7 @@ export const choices: Choice[] = [
             ["离父母近，不再付房租", "Close to your parents, no more rent"],
           ],
           step: "mortgage",
-          blocked: blocked(home),
+          blocked: blocked("hometown"),
         });
       }
       return list;
@@ -1186,17 +1194,16 @@ export function rejectPick(choice: Choice, s: State, c: YearContext, pick: Pick)
   if (!option) return "无效选择 / Invalid option";
   if (option.blocked) return `${option.blocked[0]} / ${option.blocked[1]}`;
   if (option.step === "mortgage") {
-    const total = homePrice(s, pick.option === "hometown" ? "hometown" : "city");
-    const min = minimumDown(s, total);
+    const where = pick.option === "hometown" ? "hometown" : "city";
     if (
       pick.down === undefined ||
       pick.years === undefined ||
       !downOptions.includes(pick.down as 0.2) ||
-      !yearOptions.includes(pick.years as 20) ||
-      min === null ||
-      pick.down < min
+      !yearOptions.includes(pick.years as 20)
     )
       return "无效的房贷设置 / Invalid mortgage settings";
+    if (downPaymentGap(s, where, pick.down) > 0)
+      return "首付不够，请选择负担得起的比例 / Choose a down payment you can afford";
   }
   if (option.step === "funding" && !["self", "loan"].includes(pick.funding ?? ""))
     return "请选择资金来源 / Choose funding";
@@ -1210,8 +1217,8 @@ export function rejectPick(choice: Choice, s: State, c: YearContext, pick: Pick)
 export function defaultPick(choice: Choice, s: State, c: YearContext, option: Option): Pick {
   const pick: Pick = { option: option.id };
   if (option.step === "mortgage") {
-    const total = homePrice(s, option.id === "hometown" ? "hometown" : "city");
-    pick.down = Math.max(0.3, minimumDown(s, total) ?? 0.4);
+    const where = option.id === "hometown" ? "hometown" : "city";
+    pick.down = downPaymentGap(s, where, 0.3) === 0 ? 0.3 : 0.2;
     pick.years = 30;
   }
   if (option.step === "funding") pick.funding = liquid(s.assets) >= yuan(70000) ? "self" : "loan";

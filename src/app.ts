@@ -643,10 +643,11 @@ function save() {
 async function loadSave(file: File) {
   if (file.size > 100000) throw new Error("存档过长 / Save too large");
   const config = parseSave(await file.text());
+  const run = simulate(config, { policy: "restore" });
   clock.stop();
   app.config = config;
   app.card = config.card;
-  app.run = simulate(config);
+  app.run = run;
   updatePeers(config);
   label = lineLabel("original");
   resetView();

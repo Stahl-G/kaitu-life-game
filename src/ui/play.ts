@@ -4,8 +4,11 @@ import {
   choiceById,
   downOptions,
   homePrice,
-  minimumDown,
+  homeMovingCost,
+  downPaymentGap,
+  mortgagePrincipal,
   mortgagePayment,
+  rejectPick,
   premiums,
   trackLabels,
   yearOptions,
@@ -110,8 +113,8 @@ function statsCard(s: State, before: State | null) {
 }
 function depositProgress(s: State) {
   const total = homePrice(s, "city");
-  const need = total * 0.22 + yuan(20000);
-  return Math.min(1, (liquid(s.assets) + s.assets.fund) / need);
+  const need = Math.round(total * 0.2) + Math.round(total * 0.02) + yuan(20000);
+  return 1 - downPaymentGap(s, "city", 0.2) / need;
 }
 function planCard(state: State, nextYear: number) {
   // A plan changed this year shows as it will run from next year; facts (home, insurance) stay as they are now.
@@ -212,13 +215,14 @@ function stepControls(option: Option, p: Pending) {
   const sel = app.selection;
   const s = p.state;
   if (option.step === "mortgage") {
-    const total = homePrice(s, option.id === "hometown" ? "hometown" : "city");
-    const min = minimumDown(s, total) ?? 1;
+    const where = option.id === "hometown" ? "hometown" : "city";
+    const total = homePrice(s, where);
+    const moving = where === "hometown" ? t(`和约 ${money(homeMovingCost(s))} 搬家费`, ` and about ${money(homeMovingCost(s))} for moving`) : "";
     const down = sel?.down ?? 0.3;
     const years = sel?.years ?? 30;
-    const loan = Math.round(total * (1 - down));
+    const loan = mortgagePrincipal(total, down);
     const pay = mortgagePayment(total, down, years);
-    return `<div class="step"><h3>${t("房贷怎么贷？", "How will you borrow?")}</h3><div class="step-row"><span>${t("首付", "Deposit")}</span><div class="seg" role="group">${downOptions.map((d) => seg("down", String(d), `${d * 100}%`, down === d, d < min ? " disabled" : "")).join("")}</div></div><div class="step-row"><span>${t("年限", "Term")}</span><div class="seg" role="group">${yearOptions.map((y) => seg("loan-years", String(y), t(`${y} 年`, `${y} yrs`), years === y)).join("")}</div></div><dl class="kv"><div><dt>${t("首付", "Deposit")}</dt><dd>${short(Math.round(total * down))}</dd></div><div><dt>${t("贷款", "Loan")}</dt><dd>${short(loan)}</dd></div><div><dt>${t("月供", "Monthly")}</dt><dd>${money(pay)}</dd></div><div><dt>${t("利息合计", "Total interest")}</dt><dd>${short(pay * years * 12 - loan)}</dd></div></dl>${factLine("lpr2026")}</div>`;
+    return `<div class="step"><h3>${t("房贷怎么贷？", "How will you borrow?")}</h3><p class="hint">${t(`公积金可付首付。现金和存款需另付 2% 税费${moving}，并留足 ¥20,000。`, `Your housing fund can cover the deposit. Cash and savings must cover the 2% fee${moving} and leave ¥20,000 in reserve.`)}</p><div class="step-row"><span>${t("首付", "Deposit")}</span><div class="seg" role="group">${downOptions.map((d) => seg("down", String(d), `${d * 100}%`, down === d, downPaymentGap(s, where, d) > 0 ? " disabled" : "")).join("")}</div></div><div class="step-row"><span>${t("年限", "Term")}</span><div class="seg" role="group">${yearOptions.map((y) => seg("loan-years", String(y), t(`${y} 年`, `${y} yrs`), years === y)).join("")}</div></div><dl class="kv"><div><dt>${t("首付", "Deposit")}</dt><dd>${short(Math.round(total * down))}</dd></div><div><dt>${t("贷款", "Loan")}</dt><dd>${short(loan)}</dd></div><div><dt>${t("月供", "Monthly")}</dt><dd>${money(pay)}</dd></div><div><dt>${t("利息合计", "Total interest")}</dt><dd>${short(pay * years * 12 - loan)}</dd></div></dl>${factLine("lpr2026")}</div>`;
   }
   if (option.step === "funding") {
     const cost = yuan(42000 * (1 + p.context.market.demand));
@@ -234,6 +238,9 @@ function stepControls(option: Option, p: Pending) {
 export function decisionCard(p: Pending) {
   const choice = p.choice;
   const options = choice.options(p.state, p.context);
+  const recorded = app.config?.decisions[p.key];
+  const rejected = recorded && rejectPick(choice, p.state, p.context, recorded);
+  const notice = rejected ? `<p class="warn-line">${t("存档里的选择现在无法执行，请重新选择。", "Your saved choice is no longer available. Please choose again.")} ${esc(rejected.split(" / ")[locale() === "zh" ? 0 : 1])}</p>` : "";
   const stayId = (options.find((o) => o.stay) ?? options[0]).id;
   const selected = options.find((o) => o.id === app.selection?.option);
   if (app.collapsed)
@@ -242,7 +249,7 @@ export function decisionCard(p: Pending) {
   const tabStop = (selected ?? options.find((o) => !o.blocked))?.id;
   const option = (o: Option) =>
     `<button type="button" class="option" role="radio" data-action="choose" data-value="${o.id}" aria-checked="${app.selection?.option === o.id}" tabindex="${o.id === tabStop ? 0 : -1}"${o.blocked ? " disabled" : ""}><strong>${esc(pair(o.label))}</strong>${o.costs.map((c) => `<span class="cost">${esc(pair(c))}</span>`).join("")}${o.effects.map((e) => `<span class="effect">${esc(pair(e))}</span>`).join("")}${o.id === stayId ? `<em class="stay-tag">${t("照现在过", "Carrying on")}</em>` : ""}${o.blocked ? `<span class="blocked">${esc(pair(o.blocked))}</span>` : ""}</button>`;
-  return `<section class="card decision" aria-labelledby="decision-title"><p class="eyebrow">${pair(trackLabels[choice.track])} · ${t(`${p.context.year} 年初`, `Early ${p.context.year}`)} · ${t("时间已暂停", "Time paused")}</p><h2 id="decision-title">${esc(pair(choice.title(p.state, p.context)))}</h2><p class="body">${esc(pair(choice.body(p.state, p.context)))}</p>${factsHtml(choice.facts)}<div class="options" role="radiogroup" aria-labelledby="decision-title">${options.map(option).join("")}</div>${selected?.step ? stepControls(selected, p) : ""}${app.error ? `<p class="error" role="alert">${esc(app.error)}</p>` : ""}<div class="decision-actions">${button("collapse", t("先收起", "Set aside"), "text-button")}${button("commit", selected ? t(`确定：${pair(selected.label)} →`, `Confirm: ${pair(selected.label)} →`) : t("确定 →", "Confirm →"), "primary", selected && !app.committing ? "" : "disabled")}</div></section>`;
+  return `<section class="card decision" aria-labelledby="decision-title"><p class="eyebrow">${pair(trackLabels[choice.track])} · ${t(`${p.context.year} 年初`, `Early ${p.context.year}`)} · ${t("时间已暂停", "Time paused")}</p><h2 id="decision-title">${esc(pair(choice.title(p.state, p.context)))}</h2>${notice}<p class="body">${esc(pair(choice.body(p.state, p.context)))}</p>${factsHtml(choice.facts)}<div class="options" role="radiogroup" aria-labelledby="decision-title">${options.map(option).join("")}</div>${selected?.step ? stepControls(selected, p) : ""}${app.error ? `<p class="error" role="alert">${esc(app.error)}</p>` : ""}<div class="decision-actions">${button("collapse", t("先收起", "Set aside"), "text-button")}${button("commit", selected ? t(`确定：${pair(selected.label)} →`, `Confirm: ${pair(selected.label)} →`) : t("确定 →", "Confirm →"), "primary", selected && !app.committing ? "" : "disabled")}</div></section>`;
 }
 function finishCard() {
   const ch = current();

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sampleCard } from "../dist/card.js";
-import { choiceById, defaultPick } from "../dist/choices.js";
-import { closeJournal, emptyBalance, netWorth, openJournal, yuan } from "../dist/finance.js";
+import { choiceById, defaultPick, downPaymentGap, homeMovingCost, homePrice, mortgagePrincipal, rejectPick } from "../dist/choices.js";
+import { closeJournal, emptyBalance, liquid, netWorth, openJournal, yuan } from "../dist/finance.js";
 import { mapSvg } from "../dist/map.js";
 import { invest, marketFor, settleMarket } from "../dist/market.js";
 import { simulatePeers } from "../dist/peers.js";
@@ -315,4 +315,82 @@ test("matured mortgage and a sold car's loan remain collectible until the ledger
   assert.equal(settled.state.mortgage, null);
   assert.equal(settled.state.carLoan, null);
   assert.ok(settled.stories.some((st) => st.id === "mortgage-paid"));
+});
+
+
+test("mortgage choices post the full price and an obsolete v3 down payment pauses for correction", () => {
+  const c = config("g-house-1", { card: sampleCard(1, "zh"), years: 10 });
+  c.decisions = { "marry-2027": { option: "keep" }, insurance: { option: "none" } };
+  const before = simulate(c);
+  const p = before.pending;
+  assert.equal(p.key, "home-2028");
+  const total = homePrice(p.state, "hometown");
+  const hometown = p.choice.options(p.state, p.context).find(o => o.id === "hometown");
+  const pick = defaultPick(p.choice, p.state, p.context, hometown);
+  assert.equal(pick.down, 0.3);
+  const oldPick = { ...pick, down: 0.4 };
+  assert.match(rejectPick(p.choice, p.state, p.context, oldPick), /down payment/);
+
+  const state = structuredClone(p.state);
+  const journal = openJournal(state.assets);
+  assert.throws(() => p.choice.apply(state, journal, p.context, oldPick), /down payment/);
+  assert.deepEqual(state, p.state);
+  assert.deepEqual(journal.entries, []);
+
+  const save = recorded => JSON.stringify({ kind: "kaitu-simulation", version: 3,
+    config: { ...c, decisions: { ...c.decisions, [p.key]: recorded } } });
+  const old = parseSave(save(oldPick));
+  assert.throws(() => simulate(old), /down payment/);
+  const loaded = simulate(old, { policy: "restore" });
+  assert.equal(loaded.pending.key, p.key);
+  assert.deepEqual(loaded.changed, before.changed);
+  old.decisions[p.key] = pick;
+  const corrected = continueRun(loaded, old, p.offset);
+  const valid = simulate(parseSave(save(pick)));
+  assert.deepEqual(corrected.changed, valid.changed);
+  const entries = corrected.changed[p.offset].journal.entries;
+  assert.equal(entries.find(e => e.label === "home-purchase").amount, total);
+  assert.equal(entries.find(e => e.label === "mortgage-loan").amount, mortgagePrincipal(total, pick.down));
+  assert.equal(mortgagePrincipal(105, 0.3), 73); // Keep the rounded deposit and principal equal to the price.
+});
+
+test("only the deposit can use housing funds; prefer 20% when 30% is unaffordable", () => {
+  const c = config("home-boundary");
+  const s = initialState(c.card, c.lifeSeed, c.year);
+  const choice = choiceById.get("home");
+  const total = homePrice(s, "city");
+  const feeAndReserve = Math.round(total * 0.02) + yuan(20000);
+  s.assets = { ...emptyBalance(), cash: feeAndReserve, fund: Math.round(total * 0.2) };
+  const context = { year: c.year + 2, offset: 2 };
+  const city = choice.options(s, context).find(o => o.id === "city");
+  assert.equal(city.blocked, null);
+  assert.equal(defaultPick(choice, s, context, city).down, 0.2);
+  assert.equal(downPaymentGap(s, "city", 0.2), 0);
+  s.assets.cash--;
+  s.assets.fund = total;
+  s.hometown = s.city;
+  assert.equal(downPaymentGap(s, "city", 0.2), 1);
+  assert.match(choice.options(s, context).find(o => o.id === "city").blocked[0], /¥0\.01/);
+  assert.equal(choice.due(s, context), false);
+  assert.equal(choice.due(s, context, { option: "city", down: 0.2, years: 30 }), true);
+});
+
+test("a hometown purchase keeps the reserve after paying the moving cost", () => {
+  const c = config("home-moving");
+  const s = initialState(c.card, c.lifeSeed, c.year);
+  const choice = choiceById.get("home");
+  const total = homePrice(s, "hometown");
+  s.assets = { ...emptyBalance(), fund: Math.round(total * 0.2),
+    cash: Math.round(total * 0.02) + homeMovingCost(s) + yuan(20000) - 1 };
+  const context = { year: c.year + 2, offset: 2 };
+  const pick = { option: "hometown", down: 0.2, years: 30 };
+  assert.equal(downPaymentGap(s, "hometown", 0.2), 1);
+  assert.ok(rejectPick(choice, s, context, pick));
+  s.assets.cash++;
+  assert.equal(rejectPick(choice, s, context, pick), null);
+  const journal = openJournal(s.assets);
+  choice.apply(s, journal, context, pick);
+  assert.equal(s.assets.property, total);
+  assert.equal(liquid(s.assets), yuan(20000));
+  closeJournal(s.assets, journal);
 });
